@@ -104,6 +104,10 @@ declare
   v_unit  numeric;
   v_total numeric := 0;
   v_unknown boolean := false;
+  v_base  text;
+  v_code  text;
+  v_dims  text;
+  v_sum   integer;
 begin
   if not public.is_client() then
     raise exception 'Nejste přihlášen jako klient.' using errcode = '42501';
@@ -123,6 +127,18 @@ begin
     v_qty := (v_item->>'quantity')::integer;
     if v_len is null or v_len <= 0 or v_len > 5000 then raise exception 'Neplatná délka.'; end if;
     if v_qty is null or v_qty < 1 or v_qty > 999 then raise exception 'Neplatné množství.'; end if;
+
+    -- Ochrana proti podvržené ceně: kód musí být „kód sestavy“ + „-“ + rozměry a jejich součet = délka,
+    -- podle které se hledá cena. Jinak by šlo poslat drahý kód s cenou levnějšího.
+    v_base := v_item->>'base_code';
+    v_code := v_item->>'code';
+    if v_base is null or v_base !~ '^[A-Z0-9]{1,6}(-[A-Z0-9]{1,6}){1,5}$' then raise exception 'Neplatný kód sestavy.'; end if;
+    if v_code is null or left(v_code, length(v_base) + 1) <> v_base || '-' then raise exception 'Kód položky nesouhlasí se sestavou.'; end if;
+    v_dims := substr(v_code, length(v_base) + 2);
+    if v_dims !~ '^[0-9]{1,4}(-[0-9]{1,4}){0,2}$' then raise exception 'Neplatný rozměr v kódu.'; end if;
+    select sum(x::integer) into v_sum from unnest(string_to_array(v_dims, '-')) as x;
+    if v_sum <> v_len then raise exception 'Délka nesouhlasí s kódem.'; end if;
+    if pg_column_size(coalesce(v_item->'data', '{}'::jsonb)) > 8000 then raise exception 'Příliš mnoho údajů u položky.'; end if;
 
     v_unit := public.price_for(v_item->>'base_code', v_len);
     if v_unit is null then v_unknown := true; else v_total := v_total + v_unit * v_qty; end if;
@@ -316,6 +332,15 @@ create table if not exists public.premier_settings (
   last_fetch_count  integer
 );
 insert into public.premier_settings (id) values (1) on conflict (id) do nothing;
+-- Povolené IP adresy PREMIERu (čárkou oddělené; prázdné = odkudkoli s platným klíčem)
+-- a stopy: odkud stahoval naposledy a odkud přišel odmítnutý pokus.
+alter table public.premier_settings add column if not exists allowed_ips text;
+alter table public.premier_settings add column if not exists last_fetch_ip text;
+alter table public.premier_settings add column if not exists last_denied_at timestamptz;
+alter table public.premier_settings add column if not exists last_denied_ip text;
+-- Pomocné funkce is_client/is_admin nepotřebuje nepřihlášený (nic by nezjistil, ale ať nejsou vidět vůbec).
+revoke execute on function public.is_client() from public, anon;
+revoke execute on function public.is_admin() from public, anon;
 alter table public.premier_settings enable row level security;
 drop policy if exists "spravce spravuje premier nastaveni" on public.premier_settings;
 create policy "spravce spravuje premier nastaveni" on public.premier_settings

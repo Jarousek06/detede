@@ -89,22 +89,35 @@ Deno.serve(async (req) => {
   let mode: "premier" | "admin" | null = null;
   const klic = url.searchParams.get("klic") ?? "";
   // Klíč: z Secrets (PREMIER_TOKEN), nebo vygenerovaný ve Správě → PREMIER (tabulka premier_settings).
-  let dbToken = "";
+  let dbToken = "", allowedIps: string[] = [];
   if (klic) {
-    const { data: st } = await db.from("premier_settings").select("token").eq("id", 1).maybeSingle();
+    const { data: st } = await db.from("premier_settings").select("token, allowed_ips").eq("id", 1).maybeSingle();
     dbToken = st?.token ?? "";
+    allowedIps = String(st?.allowed_ips ?? "").split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
   }
-  if (klic && (safeEqual(klic, token) || safeEqual(klic, dbToken))) mode = "premier";
-  else {
+  // IP adresa volajícího (za proxy Supabase): první z x-forwarded-for, případně cf-connecting-ip / x-real-ip.
+  const ip = (req.headers.get("cf-connecting-ip") || req.headers.get("x-real-ip") ||
+    (req.headers.get("x-forwarded-for") ?? "").split(",")[0] || "").trim();
+  const isAdminCaller = async () => {
     const auth = req.headers.get("Authorization") ?? "";
-    if (auth) {
-      const asUser = createClient(supaUrl, anon, { global: { headers: { Authorization: auth } } });
-      const { data: { user } } = await asUser.auth.getUser();
-      if (user) {
-        const { data: a } = await db.from("admins").select("id").eq("id", user.id).maybeSingle();
-        if (a) mode = "admin";
-      }
+    if (!auth) return false;
+    const asUser = createClient(supaUrl, anon, { global: { headers: { Authorization: auth } } });
+    const { data: { user } } = await asUser.auth.getUser();
+    if (!user) return false;
+    const { data: a } = await db.from("admins").select("id").eq("id", user.id).maybeSingle();
+    return !!a;
+  };
+  if (klic && (safeEqual(klic, token) || safeEqual(klic, dbToken))) {
+    // Klíč sedí — je-li nastaven seznam povolených IP, musí volající být na něm (uniklá adresa jinde nefunguje).
+    // Výjimka: náhled bez označení (nahled=1) z odjinud smí jen přihlášený správce (tlačítko ve Správě).
+    const adminPreview = url.searchParams.get("nahled") === "1" && allowedIps.length && !allowedIps.includes(ip) && await isAdminCaller();
+    if (allowedIps.length && !allowedIps.includes(ip) && !adminPreview) {
+      await db.from("premier_settings").update({ last_denied_at: new Date().toISOString(), last_denied_ip: ip.slice(0, 64) }).eq("id", 1);
+      return plain("Přístup odepřen (IP adresa není povolena).", 403);
     }
+    mode = "premier";
+  } else if (await isAdminCaller()) {
+    mode = "admin";
   }
   if (!mode) return plain("Přístup odepřen.", 401);
 
@@ -197,7 +210,7 @@ Deno.serve(async (req) => {
   // Záznam, kdy si PREMIER naposledy stahoval (pro přehled ve Správě → PREMIER).
   if (mode === "premier" && url.searchParams.get("nahled") !== "1") {
     await db.from("premier_settings")
-      .update({ last_fetch_at: new Date().toISOString(), last_fetch_count: orders?.length ?? 0 }).eq("id", 1);
+      .update({ last_fetch_at: new Date().toISOString(), last_fetch_count: orders?.length ?? 0, last_fetch_ip: ip.slice(0, 64) }).eq("id", 1);
   }
 
   const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
@@ -205,6 +218,7 @@ Deno.serve(async (req) => {
     status: 200,
     headers: {
       ...CORS,
+      "X-Content-Type-Options": "nosniff",
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="objednavky-premier-${stamp}.csv"`,
       "Cache-Control": "no-store",

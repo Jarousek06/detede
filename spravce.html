@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Správa zóny · Detede</title>
   <meta name="robots" content="noindex, nofollow" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://ujhpuuxmzamgsxnqpmre.supabase.co; connect-src 'self' https://ujhpuuxmzamgsxnqpmre.supabase.co wss://ujhpuuxmzamgsxnqpmre.supabase.co; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'none'" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
 
   <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32x32.png" />
@@ -183,6 +184,17 @@
           <p id="pmMsg" class="kz-msg" role="status" hidden style="margin-top:1rem"></p>
           <div class="kz-sum-row" style="margin-top:1.1rem;border-top:1px solid var(--kz-line);padding-top:0.9rem"><span>Poslední stažení PREMIERem</span><b id="pmLast">zatím nikdy</b></div>
           <div class="kz-sum-row"><span>Čeká na předání</span><b id="pmPending">—</b></div>
+          <div class="kz-sum-row"><span>Odmítnutý pokus (cizí IP)</span><b id="pmDenied">žádný</b></div>
+
+          <div class="kz-field" style="margin-top:1.1rem;border-top:1px solid var(--kz-line);padding-top:1rem">
+            <label class="kz-label" for="pmIps"><i class="fa-solid fa-shield-halved"></i> Povolené IP adresy PREMIERu</label>
+            <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
+              <input id="pmIps" class="kz-input" style="flex:1 1 260px" placeholder="např. 85.70.12.34 (více oddělte čárkou)" autocomplete="off" />
+              <button type="button" class="kz-btn kz-btn--ghost" id="pmIpsLast" hidden>Použít IP posledního stažení</button>
+              <button type="button" class="kz-btn" id="pmIpsSave">Uložit</button>
+            </div>
+            <p class="kz-sum-note" style="margin:0.4rem 0 0">Doporučeno: když adresa unikne, z jiného počítače nebude fungovat. Nejdřív nechte PREMIER jednou stáhnout objednávky, pak klikněte „Použít IP posledního stažení“ a Uložit. Prázdné = odkudkoli s platným klíčem.</p>
+          </div>
         </div>
 
         <div class="kz-card" style="margin-bottom:1rem">
@@ -258,7 +270,7 @@
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js" integrity="sha384-Rj26LVGvoeRVR6+mwQmFfcR3QOBEwT+ZmuCWpuiqeTzJpCs0ER4ITAWGb4Hiy3Ok" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="assets/js/klient-config.js?v=2"></script>
   <script src="assets/js/klient.js?v=6"></script>
   <script>
@@ -628,13 +640,23 @@
 
     // ---------------- PREMIER ----------------
     const fnUrl = `${window.DETEDE_KLIENT.url}/functions/v1/premier-objednavky`;
-    let pmToken = '', pmVisible = false;
+    let pmToken = '', pmVisible = false, pmLastIp = '';
+    $('pmIpsLast').addEventListener('click', () => { $('pmIps').value = pmLastIp; $('pmIps').focus(); });
+    $('pmIpsSave').addEventListener('click', async () => {
+      const list = $('pmIps').value.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+      const bad = list.filter(ip => !/^(\d{1,3}\.){3}\d{1,3}$/.test(ip) && !/^[0-9a-fA-F:]{2,39}$/.test(ip));
+      if (bad.length) { msg($('pmMsg'), `Neplatná IP adresa: ${bad.join(', ')}`, 'err'); return; }
+      const { error } = await sb.from('premier_settings').update({ allowed_ips: list.join(', ') || null }).eq('id', 1);
+      if (error) { msg($('pmMsg'), Klient.czMsg(error), 'err'); return; }
+      msg($('pmMsg'), list.length ? `Uloženo. Stahovat půjde jen z: ${list.join(', ')}.` : 'Uloženo. Omezení podle IP je vypnuté.', 'ok');
+      loadPremier();
+    });
     const pmFullUrl = () => `${fnUrl}?klic=${pmToken}`;
     const paintPmUrl = () => { $('pmUrl').value = pmVisible ? pmFullUrl() : `${fnUrl}?klic=${'•'.repeat(12)}`; $('pmShow').textContent = pmVisible ? 'Skrýt' : 'Zobrazit'; };
     async function loadPremier() {
       msg($('pmMsg'), '');
       const [{ data: st, error }, { count }] = await Promise.all([
-        sb.from('premier_settings').select('token, token_created_at, last_fetch_at, last_fetch_count').eq('id', 1).maybeSingle(),
+        sb.from('premier_settings').select('token, token_created_at, last_fetch_at, last_fetch_count, last_fetch_ip, last_denied_at, last_denied_ip, allowed_ips').eq('id', 1).maybeSingle(),
         sb.from('orders').select('id', { count: 'exact', head: true }).is('premier_exported_at', null).neq('status', 'zrusena')
       ]);
       if (error) { msg($('pmMsg'), Klient.czMsg(error), 'err'); return; }
@@ -645,7 +667,12 @@
       $('pmGenerate').innerHTML = `<i class="fa-solid fa-key"></i> ${pmToken ? 'Vygenerovat nový klíč' : 'Vygenerovat klíč'}`;
       $('pmPreview').hidden = !pmToken;
       pmVisible = false; paintPmUrl();
-      $('pmLast').textContent = st && st.last_fetch_at ? `${fmtDate(st.last_fetch_at)} (${st.last_fetch_count || 0} obj.)` : 'zatím nikdy';
+      $('pmLast').textContent = st && st.last_fetch_at ? `${fmtDate(st.last_fetch_at)} (${st.last_fetch_count || 0} obj.)${st.last_fetch_ip ? ' z IP ' + st.last_fetch_ip : ''}` : 'zatím nikdy';
+      $('pmDenied').textContent = st && st.last_denied_at ? `${fmtDate(st.last_denied_at)} z IP ${st.last_denied_ip || '?'}` : 'žádný';
+      $('pmDenied').style.color = st && st.last_denied_at ? 'var(--kz-err)' : '';
+      $('pmIps').value = (st && st.allowed_ips) || '';
+      pmLastIp = (st && st.last_fetch_ip) || '';
+      $('pmIpsLast').hidden = !pmLastIp;
       $('pmPending').textContent = `${count || 0} objednáv${count === 1 ? 'ka' : count >= 2 && count <= 4 ? 'ky' : 'ek'}`;
       loadPmCodes();
     }
@@ -667,7 +694,8 @@
     $('pmPreview').addEventListener('click', async () => {
       msg($('pmMsg'), 'Zkouším adresu…', 'info');
       try {
-        const res = await fetch(`${pmFullUrl()}&nahled=1`);
+        const { data: { session } } = await sb.auth.getSession();
+        const res = await fetch(`${pmFullUrl()}&nahled=1`, { headers: { Authorization: `Bearer ${session.access_token}`, apikey: window.DETEDE_KLIENT.key } });
         const text = await res.text();
         if (!res.ok) throw new Error(text || `Chyba ${res.status}`);
         const n = Number(res.headers.get('x-pocet-objednavek') || 0);

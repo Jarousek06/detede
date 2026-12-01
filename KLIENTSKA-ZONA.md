@@ -83,6 +83,23 @@ Když e-mail selže, objednávka zůstane uložená (tabulka **orders**, sloupec
 Přibalit `klient.html`, `assets/js/klient.js`, `assets/js/klient-config.js`, `assets/css/klient.css`.
 Složku `supabase/` na web nedávat (není potřeba, jen podklad pro Supabase).
 
+## Bezpečnost (audit 1. 12. 2026)
+Ověřeno útoky zvenku:
+- **Nepřihlášený** nedostane nic: ceník, objednávky, klienty, soubory, registraci, funkce (401 / permission denied).
+- **Přihlášený, ale cizí účet** (ne klient, ne správce): vidí 0 řádků všude, nic nezmění, neudělá se klientem ani správcem.
+- **Klient** vidí jen svoje objednávky; ceny počítá server. Podvržená cena (drahý kód s cenou levného,
+  kratší délka, nesmyslný kód, záporné množství, obří data) → **odmítnuto**.
+- **Adresa pro PREMIER**: klíč 256 bitů; špatný klíč 401. **Povolené IP adresy** (Správa → PREMIER):
+  uniklá adresa z jiného počítače → 403 a pokus se zapíše („Odmítnutý pokus“).
+- **Stránky Správa a klientská zóna**: CSP — data nejde odeslat na cizí server (ověřeno: fetch i obrázek zablokovány);
+  knihovna Supabase s kontrolou otisku (SRI) — podvržená verze z CDN se nespustí; vše, co píší klienti,
+  se do stránek vkládá ošetřené (XSS).
+- **Netlify** (`_headers`): zákaz vkládání do cizích stránek (clickjacking), nosniff, HSTS, Správa a zóna se necachují
+  a nejsou ve vyhledávačích.
+
+Doporučení pro správce: **silné heslo** k účtu správce i k Supabase (ideálně správce hesel), po prvním stažení
+PREMIERem nastavit **povolenou IP**, při podezření **vygenerovat nový klíč**, testovací CSV soubory po testech smazat.
+
 ## 8. PREMIER — import objednávek
 Serverová funkce **`premier-objednavky`** vrací objednávky jako CSV přesně ve formátu importu
 PREMIERu (e-shop → „Vstupní údaje – Objednávky / odběratelé“), jeden údaj na řádek:
