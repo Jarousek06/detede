@@ -83,7 +83,61 @@ Když e-mail selže, objednávka zůstane uložená (tabulka **orders**, sloupec
 Přibalit `klient.html`, `assets/js/klient.js`, `assets/js/klient-config.js`, `assets/css/klient.css`.
 Složku `supabase/` na web nedávat (není potřeba, jen podklad pro Supabase).
 
-## 8. Později: PREMIER
-Objednávka má sloupec `premier_id` a každá položka celý kód + kompletní konfiguraci v `data`
-(rozměry, montáž, sestava). Napojení pak pošle přijaté objednávky do PREMIERu podle mapy kódů
-v `PREMIER-priprava-katalog.md` a e-mail se vypne nebo přesměruje.
+## 8. PREMIER — import objednávek
+Serverová funkce **`premier-objednavky`** vrací objednávky jako CSV přesně ve formátu importu
+PREMIERu (e-shop → „Vstupní údaje – Objednávky / odběratelé“), jeden údaj na řádek:
+`tabulka;číslo objednávky;název údaje;hodnota;[číslo položky];[číslo rozčlenění]`.
+
+### Co se posílá
+| PREMIER | Odkud z webu |
+|---|---|
+| `OB_IN` OBJEDNAVKA | `WEB-<číslo objednávky>` |
+| `OB_IN` DATUM_VYS / CAS | datum a čas odeslání (DD.MM.RRRR, HH:MM:SS) |
+| `OB_IN` NAZEV_ODB, ICO_ODB, PRIJ_ODB, TEL_ODB, EMAIL_ODB | údaje klienta ze Správy |
+| `OB_IN` POZNAMKA | poznámka k objednávce |
+| `POL_OBIN` TEXT | model · barva · montáž · rozměr · poznámka k položce |
+| `POL_OBIN` TEXT_2 | celý náš kód, např. `B1-21-S-BL-300` |
+| `POL_OBIN` SCISLO | číslo skladové karty z tabulky **premier_codes** (když je vyplněné) |
+| `POL_OBIN` MNOZSTVI, MJ | počet kusů, MJ z premier_codes (jinak `ks`) |
+| `POL_OBIN` CENA_MJ, CENA | cena z ceníku klienta (u „na dotaz“ prázdné) |
+| `POL_OBIN` DALSI_N1 | délka kolejnice v metrech |
+| `POL_OBIN` DALSI_C1 / DALSI_C2 | poznámka k položce / kód bez délky |
+| `POL_SDT` (jen s `?sdt=1`) | barva, rozměr, poznámka jako rozčlenění |
+
+Zrušené objednávky se neposílají. Každá objednávka se automaticky pošle **jen jednou**
+(po stažení se označí `premier_exported_at`, ve Správě u ní svítí „v PREMIERu“).
+
+### Ruční test (hned)
+**Správa → Objednávky → „Stáhnout CSV pro PREMIER“.** Volby: „i už předané“ (stáhne vše),
+„označit jako předané“ (jinak se nic neoznačí). Soubor jde ručně naimportovat do PREMIERu.
+
+### Automaticky (PREMIER si stahuje sám)
+Vše je ve **Správě → záložka PREMIER**:
+- **Vygenerovat klíč** → objeví se hotová **www adresa** (s tajným klíčem), tlačítkem **Kopírovat** ji vložíte do PREMIERu.
+  Nový klíč = stará adresa přestane fungovat.
+- **Vyzkoušet adresu** zavolá adresu přesně jako PREMIER, ale nic neoznačí — ukáže, kolik objednávek by PREMIER dostal.
+- **Poslední stažení PREMIERem** a **Čeká na předání** — přehled, že import běží.
+- **Skladové karty (SCISLO)** — ke každému našemu kódu (bez délky) číslo karty v PREMIERu a MJ; kódy z objednávek
+  se nabízejí samy. Smazáním čísla se přiřazení zruší.
+
+(Klíč jde nastavit i v Supabase → Edge Functions → Secrets jako `PREMIER_TOKEN`; platí oba.
+U funkce **premier-objednavky** je vypnuté „Verify JWT with legacy secret“ — přístup hlídá klíč.)
+
+V PREMIERu **Definice publikace → Vstupní údaje – Objednávky / odběratelé**:
+   - ☑ **Povoleno k přenosu objednávek**
+   - Způsob stažení: **z www adresy**
+   - Název a umístění souboru (www adresa): **zkopírovat ze Správy → PREMIER**
+     (tvar `https://ujhpuuxmzamgsxnqpmre.supabase.co/functions/v1/premier-objednavky?klic=<klíč>`)
+   - Importní můstek: **prázdné** (soubor je ve standardu PREMIER)
+   - Formát data: **DD.MM.RRRR** · Text: **UTF-8**
+   - Cílová dokladová řada a číslo skladu: podle Detede (v souboru se neposílají)
+   - Potvrzující CSV: **nezaškrtávat** (přes www adresu nejde)
+   - Partnery slučovat: **dle názvu, IČ nebo e-mailu** (klienti bez IČ se spárují e-mailem)
+   - „Povolit aktualizovat ostatní údaje v adresáři partnerů“: **ne**
+
+**Stav (1. 12. 2026):** ruční import testovací objednávky WEB-3 do PREMIERu **prošel** včetně diakritiky.
+Testovací objednávky 1–3 jsou označené jako předané (PREMIER je automaticky nestáhne).
+
+**Zbývá s PREMIERem:** desetinná tečka v číslech (zkontrolovat ceny po importu), zda kolejnice v **ks**
+(sestava dané délky) nebo v **m**, a doplnit čísla karet ve Správě → PREMIER podle `PREMIER-priprava-katalog.md`.
+Adresy klientů (ulice, PSČ, město) web zatím nemá — partner se páruje podle názvu, IČ nebo e-mailu.

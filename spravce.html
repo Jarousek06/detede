@@ -95,6 +95,7 @@
         <a class="kz-tab" role="tab" href="#objednavky" data-tab="objednavky"><i class="fa-solid fa-receipt"></i> Objednávky <span class="kz-badge" id="newOrdersBadge" hidden>0</span></a>
         <a class="kz-tab" role="tab" href="#cenik" data-tab="cenik"><i class="fa-solid fa-tags"></i> Ceník</a>
         <a class="kz-tab" role="tab" href="#soubory" data-tab="soubory"><i class="fa-solid fa-folder"></i> Soubory</a>
+        <a class="kz-tab" role="tab" href="#premier" data-tab="premier"><i class="fa-solid fa-plug"></i> PREMIER</a>
       </div>
 
       <!-- KLIENTI -->
@@ -116,7 +117,14 @@
             <option value="vyrizena">Vyřízené</option>
             <option value="zrusena">Zrušené</option>
           </select>
+          <!-- PREMIER: ruční stažení CSV ve formátu importu (automaticky si ho PREMIER bere z www adresy) -->
+          <div style="display:flex;gap:0.6rem;align-items:center;flex-wrap:wrap">
+            <label class="kz-sub" style="margin:0;display:inline-flex;gap:0.4rem;align-items:center;cursor:pointer"><input type="checkbox" id="premierAll" /> i už předané</label>
+            <label class="kz-sub" style="margin:0;display:inline-flex;gap:0.4rem;align-items:center;cursor:pointer"><input type="checkbox" id="premierMark" /> označit jako předané</label>
+            <button type="button" class="kz-btn kz-btn--ghost" id="premierBtn"><i class="fa-solid fa-file-csv"></i> Stáhnout CSV pro PREMIER</button>
+          </div>
         </div>
+        <p id="premierMsg" class="kz-msg" role="status" hidden style="margin-bottom:1rem"></p>
         <div id="ordersBox" class="kz-orders"></div>
       </div>
 
@@ -147,6 +155,62 @@
         </div>
         <p id="fileMsg" class="kz-msg" role="status" hidden style="margin-bottom:1rem"></p>
         <div id="adminFiles"></div>
+      </div>
+
+      <!-- PREMIER — napojení na fakturační systém: www adresa s klíčem, stav, kódy skladových karet -->
+      <div id="tab-premier" role="tabpanel" hidden>
+        <div class="kz-card" style="margin-bottom:1rem">
+          <div class="kz-row" style="align-items:flex-start">
+            <div>
+              <h2 style="margin:0 0 0.3rem;font-size:18px;font-weight:700">Napojení na PREMIER</h2>
+              <p class="kz-sum-note" style="margin:0">PREMIER si objednávky stahuje sám z této www adresy. Každou objednávku dostane jen jednou.</p>
+            </div>
+            <span id="pmState" class="kz-pill kz-pill--off">Nenastaveno</span>
+          </div>
+          <div id="pmUrlBox" hidden style="margin-top:1.1rem">
+            <label class="kz-label" for="pmUrl">Název a umístění souboru objednávek (www adresa) — zkopírujte do PREMIERu</label>
+            <div style="display:flex;gap:0.5rem;margin-top:0.4rem;flex-wrap:wrap">
+              <input id="pmUrl" class="kz-input" readonly style="flex:1 1 320px;font-family:ui-monospace,monospace;font-size:13px" />
+              <button type="button" class="kz-btn kz-btn--ghost" id="pmShow">Zobrazit</button>
+              <button type="button" class="kz-btn" id="pmCopy"><i class="fa-regular fa-copy"></i> Kopírovat</button>
+            </div>
+            <p class="kz-sum-note" style="margin:0.5rem 0 0">Adresa obsahuje tajný klíč — nikomu ji neposílejte. Při podezření vygenerujte nový.</p>
+          </div>
+          <div style="display:flex;gap:0.6rem;flex-wrap:wrap;margin-top:1.1rem">
+            <button type="button" class="kz-btn" id="pmGenerate"><i class="fa-solid fa-key"></i> Vygenerovat klíč</button>
+            <button type="button" class="kz-btn kz-btn--ghost" id="pmPreview"><i class="fa-solid fa-eye"></i> Vyzkoušet adresu (bez označení)</button>
+          </div>
+          <p id="pmMsg" class="kz-msg" role="status" hidden style="margin-top:1rem"></p>
+          <div class="kz-sum-row" style="margin-top:1.1rem;border-top:1px solid var(--kz-line);padding-top:0.9rem"><span>Poslední stažení PREMIERem</span><b id="pmLast">zatím nikdy</b></div>
+          <div class="kz-sum-row"><span>Čeká na předání</span><b id="pmPending">—</b></div>
+        </div>
+
+        <div class="kz-card" style="margin-bottom:1rem">
+          <h2 style="margin:0 0 0.3rem;font-size:18px;font-weight:700">Skladové karty (SCISLO)</h2>
+          <p class="kz-sum-note" style="margin:0 0 1rem">Ke každému našemu kódu sestavy doplňte číslo skladové karty v PREMIERu a měrnou jednotku. Bez čísla karty se položka založí jen jako text. Kódy z objednávek se nabízejí samy.</p>
+          <div id="pmCodes" class="kz-panel"></div>
+          <form id="pmCodeForm" class="kz-grid-form" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-top:1rem" novalidate>
+            <div class="kz-field"><label class="kz-label" for="pmCode">Náš kód (bez délky)</label><input id="pmCode" class="kz-input" placeholder="B1-21-S-BL" autocomplete="off" /></div>
+            <div class="kz-field"><label class="kz-label" for="pmScislo">Číslo karty (SCISLO)</label><input id="pmScislo" class="kz-input" maxlength="20" autocomplete="off" /></div>
+            <div class="kz-field"><label class="kz-label" for="pmMj">MJ</label><select id="pmMj" class="kz-select" style="padding:0.8rem"><option value="ks">ks</option><option value="m">m</option><option value="sada">sada</option></select></div>
+            <div class="kz-field" style="align-self:end"><button type="submit" class="kz-btn kz-btn--block">Uložit kartu</button></div>
+          </form>
+          <p id="pmCodeMsg" class="kz-msg" role="status" hidden style="margin-top:1rem"></p>
+        </div>
+
+        <div class="kz-card">
+          <h2 style="margin:0 0 0.6rem;font-size:18px;font-weight:700">Nastavení v PREMIERu</h2>
+          <p class="kz-sum-note" style="margin:0 0 0.8rem">Definice publikace → Vstupní údaje – Objednávky / odběratelé:</p>
+          <ul style="margin:0;padding-left:1.1rem;display:grid;gap:0.35rem;font-size:14px;color:var(--kz-ink-2)">
+            <li>☑ <b>Povoleno k přenosu objednávek</b>, způsob stažení <b>z www adresy</b></li>
+            <li>Název a umístění souboru: <b>www adresa nahoře</b></li>
+            <li>Importní můstek: <b>prázdné</b> (soubor je ve standardu PREMIER)</li>
+            <li>Formát data <b>DD.MM.RRRR</b>, text <b>UTF-8</b></li>
+            <li>Cílová dokladová řada a číslo skladu: <b>podle Detede</b></li>
+            <li>Potvrzující CSV: <b>nezaškrtávat</b></li>
+            <li>Partnery slučovat <b>dle názvu, IČ nebo e-mailu</b></li>
+          </ul>
+        </div>
       </div>
     </section>
   </main>
@@ -241,13 +305,13 @@
     });
 
     // ---------------- Záložky ----------------
-    const TABS = ['klienti', 'objednavky', 'cenik', 'soubory'];
+    const TABS = ['klienti', 'objednavky', 'cenik', 'soubory', 'premier'];
     const currentTab = () => { const h = location.hash.slice(1); return TABS.includes(h) ? h : 'klienti'; };
     function showTab() {
       const t = currentTab();
       document.querySelectorAll('.kz-tab').forEach(a => a.setAttribute('aria-selected', String(a.dataset.tab === t)));
       TABS.forEach(x => { $('tab-' + x).hidden = x !== t; });
-      ({ klienti: loadClients, objednavky: loadOrders, cenik: loadPrices, soubory: () => loadFiles(filePrefix) })[t]();
+      ({ klienti: loadClients, objednavky: loadOrders, cenik: loadPrices, soubory: () => loadFiles(filePrefix), premier: loadPremier })[t]();
     }
     window.addEventListener('hashchange', () => { if (Klient.admin) showTab(); });
 
@@ -380,7 +444,7 @@
     async function loadOrders() {
       const box = $('ordersBox');
       box.innerHTML = '<div class="kz-loading"><i class="fa-solid fa-circle-notch fa-spin"></i> Načítám objednávky…</div>';
-      let q = sb.from('orders').select('id, number, status, note, total_czk, created_at, email_sent_at, clients(company, contact_name, phone), order_items(id, code, model, variant, color, mount, dimension_text, quantity, unit_price_czk, line_total_czk, data)').order('created_at', { ascending: false });
+      let q = sb.from('orders').select('id, number, status, note, total_czk, created_at, email_sent_at, premier_exported_at, clients(company, contact_name, phone), order_items(id, code, model, variant, color, mount, dimension_text, quantity, unit_price_czk, line_total_czk, data)').order('created_at', { ascending: false });
       if ($('orderFilter').value) q = q.eq('status', $('orderFilter').value);
       const { data, error } = await q;
       if (error) { box.innerHTML = `<p class="kz-msg kz-msg--err">${esc(Klient.czMsg(error))}</p>`; return; }
@@ -389,7 +453,7 @@
         <details class="kz-order" data-id="${esc(o.id)}">
           <summary>
             <span class="kz-order-no">č. ${o.number}<span class="kz-sub">${esc(o.clients ? o.clients.company : '')}</span></span>
-            <span class="kz-order-date">${fmtDate(o.created_at)}${o.email_sent_at ? '' : ' · <span title="E-mail s objednávkou se zatím neodeslal">e-mail neodešel</span>'}</span>
+            <span class="kz-order-date">${fmtDate(o.created_at)}${o.email_sent_at ? '' : ' · <span title="E-mail s objednávkou se zatím neodeslal">e-mail neodešel</span>'}${o.premier_exported_at ? ` · <span title="Předáno do PREMIERu ${fmtDate(o.premier_exported_at)}"><i class="fa-solid fa-check"></i> v PREMIERu</span>` : ''}</span>
             <select class="kz-select" data-status aria-label="Stav objednávky">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${v}</option>`).join('')}</select>
             <span class="kz-order-total">${o.total_czk == null ? 'Na dotaz' : Klient.czk(Number(o.total_czk))}</span>
           </summary>
@@ -416,6 +480,31 @@
       if (error) { alert(Klient.czMsg(error)); loadOrders(); }
       refreshNewBadge();
     });
+    // PREMIER — ruční stažení CSV (stejný soubor, jaký si PREMIER bere automaticky z www adresy).
+    $('premierBtn').addEventListener('click', async () => {
+      const btn = $('premierBtn');
+      btn.disabled = true; msg($('premierMsg'), 'Připravuji soubor…', 'info');
+      try {
+        const { data: { session } } = await sb.auth.getSession();
+        const params = new URLSearchParams();
+        if ($('premierAll').checked) params.set('vse', '1');
+        if ($('premierMark').checked) params.set('oznacit', '1');
+        const res = await fetch(`${window.DETEDE_KLIENT.url}/functions/v1/premier-objednavky?${params}`, {
+          headers: { Authorization: `Bearer ${session.access_token}`, apikey: window.DETEDE_KLIENT.key }
+        });
+        if (!res.ok) throw new Error(res.status === 404 ? 'Funkce premier-objednavky zatím není v Supabase nasazená.' : (await res.text()) || `Chyba ${res.status}`);
+        const count = Number(res.headers.get('x-pocet-objednavek') || 0);
+        if (!count) { msg($('premierMsg'), $('premierAll').checked ? 'Žádné objednávky k exportu.' : 'Všechny objednávky už jsou předané do PREMIERu. Pro opakované stažení zaškrtněte „i už předané“.', 'info'); return; }
+        const blob = await res.blob();
+        const name = (/filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '') || [])[1] || 'objednavky-premier.csv';
+        const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        msg($('premierMsg'), `Staženo: ${name} (${count} objednáv${count === 1 ? 'ka' : count < 5 ? 'ky' : 'ek'})${$('premierMark').checked ? ', označeno jako předané' : ''}.`, 'ok');
+        if ($('premierMark').checked) loadOrders();
+      } catch (err) { msg($('premierMsg'), err.message, 'err'); }
+      finally { btn.disabled = false; }
+    });
+
     async function refreshNewBadge() {
       const { count } = await sb.from('orders').select('id', { count: 'exact', head: true }).eq('status', 'nova');
       $('newOrdersBadge').textContent = count || 0;
@@ -535,6 +624,90 @@
       const { error } = await bucket().upload(path, new Blob([''], { type: 'text/plain' }), { upsert: true });
       if (error) msg($('fileMsg'), Klient.czMsg(error), 'err');
       loadFiles(filePrefix);
+    });
+
+    // ---------------- PREMIER ----------------
+    const fnUrl = `${window.DETEDE_KLIENT.url}/functions/v1/premier-objednavky`;
+    let pmToken = '', pmVisible = false;
+    const pmFullUrl = () => `${fnUrl}?klic=${pmToken}`;
+    const paintPmUrl = () => { $('pmUrl').value = pmVisible ? pmFullUrl() : `${fnUrl}?klic=${'•'.repeat(12)}`; $('pmShow').textContent = pmVisible ? 'Skrýt' : 'Zobrazit'; };
+    async function loadPremier() {
+      msg($('pmMsg'), '');
+      const [{ data: st, error }, { count }] = await Promise.all([
+        sb.from('premier_settings').select('token, token_created_at, last_fetch_at, last_fetch_count').eq('id', 1).maybeSingle(),
+        sb.from('orders').select('id', { count: 'exact', head: true }).is('premier_exported_at', null).neq('status', 'zrusena')
+      ]);
+      if (error) { msg($('pmMsg'), Klient.czMsg(error), 'err'); return; }
+      pmToken = (st && st.token) || '';
+      $('pmState').textContent = pmToken ? 'Připraveno' : 'Klíč chybí';
+      $('pmState').className = 'kz-pill' + (pmToken ? '' : ' kz-pill--off');
+      $('pmUrlBox').hidden = !pmToken;
+      $('pmGenerate').innerHTML = `<i class="fa-solid fa-key"></i> ${pmToken ? 'Vygenerovat nový klíč' : 'Vygenerovat klíč'}`;
+      $('pmPreview').hidden = !pmToken;
+      pmVisible = false; paintPmUrl();
+      $('pmLast').textContent = st && st.last_fetch_at ? `${fmtDate(st.last_fetch_at)} (${st.last_fetch_count || 0} obj.)` : 'zatím nikdy';
+      $('pmPending').textContent = `${count || 0} objednáv${count === 1 ? 'ka' : count >= 2 && count <= 4 ? 'ky' : 'ek'}`;
+      loadPmCodes();
+    }
+    $('pmShow').addEventListener('click', () => { pmVisible = !pmVisible; paintPmUrl(); });
+    $('pmCopy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(pmFullUrl()); msg($('pmMsg'), 'Adresa zkopírována. Vložte ji v PREMIERu do pole „Název a umístění souboru objednávek (www adresa)“.', 'ok'); }
+      catch (e) { pmVisible = true; paintPmUrl(); $('pmUrl').select(); msg($('pmMsg'), 'Kopírování se nepovedlo — adresu jsem zobrazil, označte ji a zkopírujte ručně.', 'err'); }
+    });
+    $('pmGenerate').addEventListener('click', async () => {
+      if (pmToken && !confirm('Vygenerovat nový klíč?\nStará adresa v PREMIERu přestane fungovat a bude potřeba vložit novou.')) return;
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const token = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+      const { error } = await sb.from('premier_settings').update({ token, token_created_at: new Date().toISOString() }).eq('id', 1);
+      if (error) { msg($('pmMsg'), Klient.czMsg(error), 'err'); return; }
+      await loadPremier();
+      msg($('pmMsg'), 'Klíč je hotový. Zkopírujte adresu a vložte ji do PREMIERu.', 'ok');
+    });
+    // Vyzkoušet adresu přesně tak, jak ji volá PREMIER (s klíčem), ale bez označení objednávek.
+    $('pmPreview').addEventListener('click', async () => {
+      msg($('pmMsg'), 'Zkouším adresu…', 'info');
+      try {
+        const res = await fetch(`${pmFullUrl()}&nahled=1`);
+        const text = await res.text();
+        if (!res.ok) throw new Error(text || `Chyba ${res.status}`);
+        const n = Number(res.headers.get('x-pocet-objednavek') || 0);
+        msg($('pmMsg'), `Adresa funguje: PREMIER by teď dostal ${n} objednáv${n === 1 ? 'ku' : n >= 2 && n <= 4 ? 'ky' : 'ek'} (${text.split('\r\n').filter(Boolean).length} řádků). Nic se neoznačilo.`, 'ok');
+      } catch (e) { msg($('pmMsg'), 'Adresa nefunguje: ' + e.message, 'err'); }
+    });
+
+    async function loadPmCodes() {
+      const box = $('pmCodes');
+      const [{ data: map }, { data: used }] = await Promise.all([
+        sb.from('premier_codes').select('code, scislo, mj').order('code'),
+        sb.from('order_items').select('base_code')
+      ]);
+      const known = new Map((map || []).map(r => [r.code, r]));
+      const all = [...new Set([...(map || []).map(r => r.code), ...(used || []).map(r => r.base_code)])].sort();
+      if (!all.length) { box.innerHTML = '<div class="kz-loading">Zatím žádné kódy. Objeví se s první objednávkou, nebo je přidejte níže.</div>'; return; }
+      box.innerHTML = `<table class="kz-admin-table" style="min-width:520px"><thead><tr><th>Náš kód</th><th>Číslo karty (SCISLO)</th><th>MJ</th><th class="acts"></th></tr></thead><tbody>${all.map(code => {
+        const r = known.get(code);
+        return `<tr data-code="${esc(code)}"><td class="kz-mono">${esc(code)}</td>
+          <td><input class="kz-input kz-input--sm" data-scislo maxlength="20" value="${esc(r ? r.scislo : '')}" placeholder="doplnit" /></td>
+          <td><select class="kz-select" data-mj>${['ks', 'm', 'sada'].map(m => `<option${(r ? r.mj : 'ks') === m ? ' selected' : ''}>${m}</option>`).join('')}</select></td>
+          <td class="acts">${r ? '<span class="kz-pill">uloženo</span>' : '<span class="kz-pill kz-pill--off">chybí</span>'}</td></tr>`;
+      }).join('')}</tbody></table>`;
+    }
+    async function savePmCode(code, scislo, mj) {
+      code = code.trim().toUpperCase(); scislo = scislo.trim();
+      if (!/^[A-Z0-9]+(-[A-Z0-9]+)+$/.test(code)) throw new Error('Kód ve tvaru např. B1-21-S-BL (bez délky).');
+      if (!scislo) { const { error } = await sb.from('premier_codes').delete().eq('code', code); if (error) throw new Error(Klient.czMsg(error)); return; }
+      const { error } = await sb.from('premier_codes').upsert({ code, scislo: scislo.slice(0, 20), mj }, { onConflict: 'code' });
+      if (error) throw new Error(Klient.czMsg(error));
+    }
+    $('pmCodes').addEventListener('change', async e => {
+      const tr = e.target.closest('tr[data-code]'); if (!tr) return;
+      try { await savePmCode(tr.dataset.code, tr.querySelector('[data-scislo]').value, tr.querySelector('[data-mj]').value); msg($('pmCodeMsg'), `Uloženo: ${tr.dataset.code}`, 'ok'); loadPmCodes(); }
+      catch (err) { msg($('pmCodeMsg'), err.message, 'err'); }
+    });
+    $('pmCodeForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      try { await savePmCode($('pmCode').value, $('pmScislo').value, $('pmMj').value); msg($('pmCodeMsg'), 'Karta uložena.', 'ok'); $('pmCode').value = ''; $('pmScislo').value = ''; loadPmCodes(); }
+      catch (err) { msg($('pmCodeMsg'), err.message, 'err'); }
     });
 
     // ---------------- Přepínání pohledů ----------------

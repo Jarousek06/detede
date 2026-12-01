@@ -285,6 +285,46 @@ revoke all on function public.admin_clients() from public, anon;
 grant execute on function public.admin_clients() to authenticated;
 
 -- ---------------------------------------------------------------------
+-- 8) PREMIER — export objednávek do fakturačního systému.
+--    PREMIER si stahuje CSV ze serverové funkce premier-objednavky.
+--    premier_exported_at = kdy si objednávku PREMIER stáhl (posílá se jen jednou).
+--    premier_codes = náš kód sestavy (bez délky) → číslo skladové karty v PREMIERu.
+-- ---------------------------------------------------------------------
+alter table public.orders add column if not exists premier_exported_at timestamptz;
+
+create table if not exists public.premier_codes (
+  code     text primary key,          -- náš kód bez délky, např. N1-11-S-BL
+  scislo   text not null,             -- číslo skladové karty v PREMIERu (SCISLO, max 20 znaků)
+  mj       text not null default 'ks' -- měrná jednotka v PREMIERu (ks / m)
+);
+alter table public.premier_codes enable row level security;
+drop policy if exists "spravce spravuje premier kody" on public.premier_codes;
+create policy "spravce spravuje premier kody" on public.premier_codes
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+revoke all on public.premier_codes from anon;
+grant select, insert, update, delete on public.premier_codes to authenticated;
+grant all on public.premier_codes to service_role;
+grant update (premier_exported_at) on public.orders to authenticated;
+
+-- Nastavení napojení: klíč pro www adresu (generuje správce ve Správě → PREMIER)
+-- a kdy si PREMIER naposledy stáhl objednávky. Jediný řádek (id = 1).
+create table if not exists public.premier_settings (
+  id                int primary key default 1 check (id = 1),
+  token             text check (token is null or length(token) >= 32),
+  token_created_at  timestamptz,
+  last_fetch_at     timestamptz,
+  last_fetch_count  integer
+);
+insert into public.premier_settings (id) values (1) on conflict (id) do nothing;
+alter table public.premier_settings enable row level security;
+drop policy if exists "spravce spravuje premier nastaveni" on public.premier_settings;
+create policy "spravce spravuje premier nastaveni" on public.premier_settings
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+revoke all on public.premier_settings from anon;
+grant select, update on public.premier_settings to authenticated;
+grant all on public.premier_settings to service_role;
+
+-- ---------------------------------------------------------------------
 -- 6) UKÁZKOVÝ CENÍK — jediný ceník, který máme ze skutečných podkladů:
 --    katalog „Line“, str. 6, sestava N1-11-S-BL (N1 Napoli, jednokolejnička
 --    rovná, strop, bílá). Ostatní kódy = "cena na dotaz", dokud se nedoplní.
